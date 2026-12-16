@@ -9,8 +9,9 @@
 *.exe
 *.msi
 
-# Exported query results, logs, and local config (avoid committing PHI or local settings)
+# Exported query results, DICOM files, logs, and local config (avoid committing PHI or local settings)
 *.csv
+*.dcm
 *.log
 config.json
 .env
