@@ -1,0 +1,22 @@
+# Mock MWL entry 3: CT on 2026-12-16 (should be excluded when filtering for ECG)
+(0008,0005) CS [ISO_IR 192]
+(0008,0050) SH [ACC-2026-0003]
+(0010,0010) PN [Doe^John]
+(0010,0020) LO [PAT-1003]
+(0010,0030) DA [19900101]
+(0010,0040) CS [M]
+(0020,000d) UI [1.2.826.0.1.3680043.8.498.10003]
+(0032,1060) LO [CT Chest]
+(0040,0100) SQ
+  (fffe,e000) na
+    (0008,0060) CS [CT]
+    (0040,0001) AE [CT_SCANNER_1]
+    (0040,0002) DA [20261216]
+    (0040,0003) TM [100000]
+    (0040,0007) LO [CT Chest Without Contrast]
+    (0040,0009) SH [SPS-0003]
+    (0040,0010) SH [CT-ROOM-1]
+    (0040,0011) SH [Radiology]
+  (fffe,e00d) na
+(fffe,e0dd) na
+(0040,1001) SH [RP-0003]

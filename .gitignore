@@ -1,0 +1,34 @@
+# Rust / Cargo build artifacts
+# (Cargo.lock and .cargo/config.toml are intentionally tracked for this binary crate)
+/target/
+**/*.rs.bk
+*.pdb
+
+# Release / distribution builds
+/dist/
+*.exe
+*.msi
+
+# Exported query results, logs, and local config (avoid committing PHI or local settings)
+*.csv
+*.log
+config.json
+.env
+.env.*
+
+# DCMTK mock MWL server runtime lockfiles
+mock-mwl/**/lockfile
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# OS metadata
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
