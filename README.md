@@ -178,3 +178,8 @@ dump2dcm .\mock-mwl\TEST_MWL\ct_day1.dump  .\mock-mwl\TEST_MWL\ct_day1.wl
     ├── config.rs          # Non-PHI user preference persistence (%APPDATA%)
     └── logger.rs          # Bounded in-memory logger & panic hook
 ```
+
+## Disclaimer
+
+This project—including its source code, security hardening, and documentation—was developed with the assistance of AI tools. It is provided **"as is"** without warranty of any kind and is **not** a certified medical device. Before deploying in any clinical or production environment, independently review the source code, validate behavior against your PACS/RIS, and ensure compliance with your organization's IT security and data-privacy policies.
+
