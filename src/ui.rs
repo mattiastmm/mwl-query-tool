@@ -1,4 +1,5 @@
 use std::net::Ipv6Addr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use egui_extras::{Column, TableBuilder};
 use crate::config::AppConfig;
 use crate::dicom_mwl;
 use crate::export::{self, CsvDelimiter};
+use crate::i18n::Language;
 use crate::logger::{self, LogCategory};
 use crate::models::{DateFilter, QueryParams, WorklistItem};
 
@@ -18,21 +20,6 @@ const MAX_TIMEOUT_SECS: u64 = 120;
 const MAX_AE_TITLE_BYTES: usize = 16;
 const MAX_MODALITY_BYTES: usize = 16;
 const MAX_HOST_LEN: usize = 253;
-
-const COMMON_MODALITIES: &[(&str, &str)] = &[
-    ("", "All Modalities (blank)"),
-    ("ECG", "ECG — Electrocardiography"),
-    ("CT", "CT — Computed Tomography"),
-    ("MR", "MR — Magnetic Resonance"),
-    ("US", "US — Ultrasound"),
-    ("CR", "CR — Computed Radiography"),
-    ("DX", "DX — Digital Radiography"),
-    ("XA", "XA — X-Ray Angiography"),
-    ("MG", "MG — Mammography"),
-    ("NM", "NM — Nuclear Medicine"),
-    ("PT", "PT — PET"),
-    ("OT", "OT — Other"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DateMode {
@@ -43,7 +30,9 @@ enum DateMode {
 #[derive(Debug, Clone)]
 enum StatusMessage {
     Idle,
-    Success(String),
+    QuerySucceeded { count: usize },
+    ExportSucceeded { count: usize, path: PathBuf },
+    Cancelling,
     Error(String),
 }
 
@@ -67,8 +56,10 @@ pub struct MwlApp {
     selected_index: Option<usize>,
     hide_empty_fields: bool,
 
-    // --- Export, config & logs ---
+    // --- Export, language, config & logs ---
     csv_delimiter: CsvDelimiter,
+    language: Language,
+    applied_title_lang: Option<Language>,
     show_logs: bool,
     status: StatusMessage,
     last_saved_config: AppConfig,
@@ -101,6 +92,8 @@ impl Default for MwlApp {
             hide_empty_fields: cfg.hide_empty_fields,
 
             csv_delimiter: cfg.csv_delimiter,
+            language: cfg.language,
+            applied_title_lang: None,
             show_logs: false,
             status: StatusMessage::Idle,
             last_saved_config: cfg,
@@ -122,6 +115,7 @@ impl MwlApp {
             timeout_secs: self.timeout_secs.trim().to_string(),
             csv_delimiter: self.csv_delimiter,
             hide_empty_fields: self.hide_empty_fields,
+            language: self.language,
         }
     }
 
@@ -150,9 +144,8 @@ impl MwlApp {
                 let count = items.len();
                 self.items = items;
                 self.selected_index = None;
-                let msg = format!("Query succeeded: {count} worklist item(s) returned.");
-                log::info!("{msg}");
-                self.status = StatusMessage::Success(msg);
+                log::info!("Query succeeded: {count} worklist item(s) returned.");
+                self.status = StatusMessage::QuerySucceeded { count };
                 self.pending_query = None;
                 self.cancel_flag = None;
             }
@@ -266,7 +259,7 @@ impl MwlApp {
         if let Some(flag) = &self.cancel_flag {
             flag.store(true, Ordering::Relaxed);
             log::warn!("Cancellation requested by user (waiting for current socket read)...");
-            self.status = StatusMessage::Error("Cancelling query...".to_string());
+            self.status = StatusMessage::Cancelling;
         }
     }
 
@@ -278,12 +271,13 @@ impl MwlApp {
             return;
         }
 
+        let t = self.language.strings();
         let default_name = format!("mwl_export_{}.csv", Local::now().format("%Y%m%d_%H%M%S"));
 
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export Worklist to CSV")
+            .set_title(t.export_dialog_title)
             .set_file_name(&default_name)
-            .add_filter("CSV Files", &["csv"])
+            .add_filter(t.export_dialog_filter, &["csv"])
             .save_file()
         else {
             log::info!("CSV export cancelled by user.");
@@ -302,11 +296,10 @@ impl MwlApp {
                     .and_then(|n| n.to_str())
                     .unwrap_or("export.csv");
                 log::info!("Exported {} row(s) to CSV ({file_name}).", export_rows.len());
-                self.status = StatusMessage::Success(format!(
-                    "Exported {} row(s) to {}",
-                    export_rows.len(),
-                    path.display()
-                ));
+                self.status = StatusMessage::ExportSucceeded {
+                    count: export_rows.len(),
+                    path,
+                };
             }
             Err(err) => {
                 log::error!("CSV export failed: {err}");
@@ -385,30 +378,39 @@ impl eframe::App for MwlApp {
 
         let log_count = logger::len();
 
+        if self.applied_title_lang != Some(self.language) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(
+                self.language.strings().window_title.to_string(),
+            ));
+            self.applied_title_lang = Some(self.language);
+        }
+
         // 1. TOP PANEL: Query controls & toolbar
         egui::Panel::top("query_bar").show(ui, |ui| {
             ui.add_space(4.0);
 
-            // Row 1: Connection parameters
+            // Row 1: Connection parameters & language switcher
             ui.horizontal_wrapped(|ui| {
-                ui.label("PACS IP:");
+                let t = self.language.strings();
+
+                ui.label(t.pacs_ip_label);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.ip)
                         .desired_width(130.0)
                         .hint_text("10.0.0.10"),
                 );
 
-                ui.label("Port:");
+                ui.label(t.port_label);
                 ui.add(egui::TextEdit::singleline(&mut self.port).desired_width(55.0));
 
-                ui.label("Local AE:");
+                ui.label(t.local_ae_label);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.calling_ae)
                         .desired_width(120.0)
                         .hint_text("LOCAL_AE"),
                 );
 
-                ui.label("Remote AE:");
+                ui.label(t.remote_ae_label);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.called_ae)
                         .desired_width(120.0)
@@ -416,19 +418,19 @@ impl eframe::App for MwlApp {
                 );
 
                 // Editable Modality input + compact preset dropdown
-                ui.label("Modality:");
+                ui.label(t.modality_label);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.add(
                         egui::TextEdit::singleline(&mut self.modality)
                             .desired_width(52.0)
-                            .hint_text("All"),
+                            .hint_text(t.modality_hint),
                     );
                     egui::ComboBox::from_id_salt("modality_presets")
                         .selected_text("")
                         .width(20.0)
                         .show_ui(ui, |ui| {
-                            for &(code, label) in COMMON_MODALITIES {
+                            for &(code, label) in t.common_modalities {
                                 let is_selected = self.modality.trim().eq_ignore_ascii_case(code);
                                 if ui.selectable_label(is_selected, label).clicked() {
                                     self.modality = code.to_string();
@@ -436,41 +438,68 @@ impl eframe::App for MwlApp {
                             }
                         })
                         .response
-                        .on_hover_text("Select a common modality");
+                        .on_hover_text(t.modality_preset_tooltip);
                 });
 
-                ui.label("Timeout (s):");
+                ui.label(t.timeout_label);
                 ui.add(egui::TextEdit::singleline(&mut self.timeout_secs).desired_width(35.0));
+
+                ui.separator();
+
+                ui.label(t.language_label);
+                let prev_lang = self.language;
+                egui::ComboBox::from_id_salt("ui_language")
+                    .selected_text(self.language.code())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut self.language,
+                            Language::English,
+                            Language::English.display_name(),
+                        );
+                        ui.selectable_value(
+                            &mut self.language,
+                            Language::Estonian,
+                            Language::Estonian.display_name(),
+                        );
+                    })
+                    .response
+                    .on_hover_text(t.language_tooltip);
+
+                if self.language != prev_lang {
+                    self.save_config_if_changed();
+                }
             });
+
+            let t = self.language.strings();
 
             ui.add_space(4.0);
 
             // Row 2: Date controls + Query / Cancel action
             ui.horizontal_wrapped(|ui| {
-                ui.label("Scheduled Date:");
-                ui.radio_value(&mut self.date_mode, DateMode::Single, "Single Day");
-                ui.radio_value(&mut self.date_mode, DateMode::Range, "Date Range");
+                ui.label(t.scheduled_date_label);
+                ui.radio_value(&mut self.date_mode, DateMode::Single, t.single_day);
+                ui.radio_value(&mut self.date_mode, DateMode::Range, t.date_range);
 
                 ui.separator();
 
                 match self.date_mode {
                     DateMode::Single => {
-                        if ui.button("<").on_hover_text("Previous day").clicked() {
+                        if ui.button("<").on_hover_text(t.prev_day_tooltip).clicked() {
                             self.shift_start_date(-1);
                         }
                         ui.add(
                             egui::TextEdit::singleline(&mut self.start_date_str)
                                 .desired_width(90.0)
-                                .hint_text("YYYY-MM-DD"),
+                                .hint_text(t.date_hint),
                         );
-                        if ui.button(">").on_hover_text("Next day").clicked() {
+                        if ui.button(">").on_hover_text(t.next_day_tooltip).clicked() {
                             self.shift_start_date(1);
                         }
-                        if ui.button("Today").clicked() {
+                        if ui.button(t.today).clicked() {
                             let d = Local::now().date_naive();
                             self.start_date_str = d.format("%Y-%m-%d").to_string();
                         }
-                        if ui.button("Tomorrow").clicked() {
+                        if ui.button(t.tomorrow).clicked() {
                             if let Some(d) =
                                 Local::now().date_naive().checked_add_days(Days::new(1))
                             {
@@ -479,24 +508,24 @@ impl eframe::App for MwlApp {
                         }
                     }
                     DateMode::Range => {
-                        ui.label("From:");
+                        ui.label(t.from_label);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.start_date_str)
                                 .desired_width(90.0)
-                                .hint_text("YYYY-MM-DD"),
+                                .hint_text(t.date_hint),
                         );
-                        ui.label("To:");
+                        ui.label(t.to_label);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.end_date_str)
                                 .desired_width(90.0)
-                                .hint_text("YYYY-MM-DD"),
+                                .hint_text(t.date_hint),
                         );
-                        if ui.button("Today").clicked() {
+                        if ui.button(t.today).clicked() {
                             let d = Local::now().date_naive().format("%Y-%m-%d").to_string();
                             self.start_date_str = d.clone();
                             self.end_date_str = d;
                         }
-                        if ui.button("Next 7 Days").clicked() {
+                        if ui.button(t.next_7_days).clicked() {
                             let today = Local::now().date_naive();
                             self.start_date_str = today.format("%Y-%m-%d").to_string();
                             if let Some(end) = today.checked_add_days(Days::new(6)) {
@@ -510,7 +539,7 @@ impl eframe::App for MwlApp {
 
                 let query_btn = ui.add_enabled(
                     !is_busy,
-                    egui::Button::new(egui::RichText::new("Query PACS").strong()),
+                    egui::Button::new(egui::RichText::new(t.query_pacs).strong()),
                 );
                 if query_btn.clicked() {
                     self.start_query(ui.ctx());
@@ -518,8 +547,8 @@ impl eframe::App for MwlApp {
 
                 if is_busy {
                     ui.spinner();
-                    ui.label("Querying PACS...");
-                    if ui.button("Cancel").clicked() {
+                    ui.label(t.querying_pacs);
+                    if ui.button(t.cancel).clicked() {
                         self.cancel_query();
                     }
                 }
@@ -529,26 +558,25 @@ impl eframe::App for MwlApp {
 
             // Row 3: Search filter, Clear Results, CSV export, and Logs toggle
             ui.horizontal_wrapped(|ui| {
-                ui.label("Filter:");
+                ui.label(t.filter_label);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter_text)
-                        .desired_width(220.0)
-                        .hint_text("Name, ID, Accession, Location..."),
+                        .desired_width(235.0)
+                        .hint_text(t.filter_hint),
                 );
-                if !self.filter_text.is_empty() && ui.button("Clear").clicked() {
+                if !self.filter_text.is_empty() && ui.button(t.clear_filter).clicked() {
                     self.filter_text.clear();
                 }
 
-                ui.label(format!(
-                    "Showing {} / {} item(s)",
-                    visible_indices.len(),
-                    self.items.len()
-                ));
+                ui.label(
+                    self.language
+                        .showing_items(visible_indices.len(), self.items.len()),
+                );
 
                 let can_clear = !is_busy && !self.items.is_empty();
                 if ui
-                    .add_enabled(can_clear, egui::Button::new("Clear Results"))
-                    .on_hover_text("Remove loaded patient records from memory")
+                    .add_enabled(can_clear, egui::Button::new(t.clear_results))
+                    .on_hover_text(t.clear_results_tooltip)
                     .clicked()
                 {
                     self.clear_results();
@@ -556,29 +584,29 @@ impl eframe::App for MwlApp {
 
                 ui.separator();
 
-                ui.label("CSV Delimiter:");
+                ui.label(t.csv_delimiter_label);
                 egui::ComboBox::from_id_salt("csv_delimiter")
                     .selected_text(match self.csv_delimiter {
-                        CsvDelimiter::Comma => "Comma (,)",
-                        CsvDelimiter::Semicolon => "Semicolon (;)",
+                        CsvDelimiter::Comma => t.comma_delimiter,
+                        CsvDelimiter::Semicolon => t.semicolon_delimiter,
                     })
-                    .width(105.0)
+                    .width(115.0)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
                             &mut self.csv_delimiter,
                             CsvDelimiter::Semicolon,
-                            "Semicolon (;)",
+                            t.semicolon_delimiter,
                         );
                         ui.selectable_value(
                             &mut self.csv_delimiter,
                             CsvDelimiter::Comma,
-                            "Comma (,)",
+                            t.comma_delimiter,
                         );
                     });
 
                 let can_export = !is_busy && !visible_indices.is_empty();
                 if ui
-                    .add_enabled(can_export, egui::Button::new("Export CSV..."))
+                    .add_enabled(can_export, egui::Button::new(t.export_csv_btn))
                     .clicked()
                 {
                     self.export_visible_to_csv(&visible_indices);
@@ -587,9 +615,9 @@ impl eframe::App for MwlApp {
                 ui.separator();
 
                 let log_label = if self.show_logs {
-                    format!("Hide Logs ({log_count})")
+                    self.language.hide_logs(log_count)
                 } else {
-                    format!("Show Logs ({log_count})")
+                    self.language.show_logs(log_count)
                 };
                 if ui.button(log_label).clicked() {
                     self.show_logs = !self.show_logs;
@@ -599,9 +627,22 @@ impl eframe::App for MwlApp {
             // Status banner
             match &self.status {
                 StatusMessage::Idle => {}
-                StatusMessage::Success(msg) => {
+                StatusMessage::QuerySucceeded { count } => {
+                    let msg = self.language.query_succeeded(*count);
                     ui.add_space(2.0);
                     ui.label(egui::RichText::new(msg).color(egui::Color32::from_rgb(60, 175, 95)));
+                }
+                StatusMessage::ExportSucceeded { count, path } => {
+                    let msg = self.language.exported_rows(*count, path);
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new(msg).color(egui::Color32::from_rgb(60, 175, 95)));
+                }
+                StatusMessage::Cancelling => {
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new(t.cancelling_query)
+                            .color(egui::Color32::from_rgb(225, 80, 80)),
+                    );
                 }
                 StatusMessage::Error(msg) => {
                     ui.add_space(2.0);
@@ -612,6 +653,8 @@ impl eframe::App for MwlApp {
             ui.add_space(4.0);
         });
 
+        let t = self.language.strings();
+
         // 2. BOTTOM PANEL: Unified Application & DICOM Log Drawer
         if self.show_logs {
             let log_entries = logger::entries();
@@ -620,8 +663,8 @@ impl eframe::App for MwlApp {
                 .default_size(160.0)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.strong("Application & DICOM Logs");
-                        if ui.small_button("Copy All").clicked() {
+                        ui.strong(t.logs_heading);
+                        if ui.small_button(t.copy_all).clicked() {
                             let all_text = log_entries
                                 .iter()
                                 .map(|e| e.format_line())
@@ -629,7 +672,7 @@ impl eframe::App for MwlApp {
                                 .join("\n");
                             ui.ctx().copy_text(all_text);
                         }
-                        if ui.small_button("Clear").clicked() {
+                        if ui.small_button(t.clear_logs).clicked() {
                             logger::clear();
                         }
                     });
@@ -639,7 +682,7 @@ impl eframe::App for MwlApp {
                         .stick_to_bottom(true)
                         .show(ui, |ui| {
                             if log_entries.is_empty() {
-                                ui.weak("No log entries yet.");
+                                ui.weak(t.no_logs_yet);
                             } else {
                                 let dark = ui.visuals().dark_mode;
                                 for entry in &log_entries {
@@ -675,15 +718,16 @@ impl eframe::App for MwlApp {
         // 3. RIGHT PANEL: Full 33-tag row inspector
         if let Some(sel_idx) = self.selected_index {
             if let Some(item) = self.items.get(sel_idx).cloned() {
+                let lang = self.language;
                 let mut close_inspector = false;
                 egui::Panel::right("inspector_panel")
                     .resizable(true)
                     .default_size(400.0)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.strong("Worklist Item Details");
-                            ui.checkbox(&mut self.hide_empty_fields, "Hide empty");
-                            if ui.small_button("Close").clicked() {
+                            ui.strong(t.inspector_heading);
+                            ui.checkbox(&mut self.hide_empty_fields, t.hide_empty);
+                            if ui.small_button(t.close).clicked() {
                                 close_inspector = true;
                             }
                         });
@@ -697,12 +741,12 @@ impl eframe::App for MwlApp {
                                     .striped(true)
                                     .spacing([10.0, 4.0])
                                     .show(ui, |ui| {
-                                        ui.strong("Tag");
-                                        ui.strong("Attribute");
-                                        ui.strong("Value");
+                                        ui.strong(t.col_tag);
+                                        ui.strong(t.col_attribute);
+                                        ui.strong(t.col_value);
                                         ui.end_row();
 
-                                        for (tag, label, value) in item.all_fields() {
+                                        for (tag, label, value) in item.all_fields(lang) {
                                             if self.hide_empty_fields && value.is_empty() {
                                                 continue;
                                             }
@@ -727,14 +771,14 @@ impl eframe::App for MwlApp {
         egui::CentralPanel::default().show(ui, |ui| {
             if self.items.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.weak("Enter PACS connection details above and click \"Query PACS\".");
+                    ui.weak(t.empty_initial);
                 });
                 return;
             }
 
             if visible_indices.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.weak("No rows match the current filter.");
+                    ui.weak(t.empty_filtered);
                 });
                 return;
             }
@@ -757,28 +801,17 @@ impl eframe::App for MwlApp {
                     .resizable(true)
                     .sense(egui::Sense::click())
                     .column(Column::initial(92.0)) // Scheduled Date (YYYY-MM-DD)
-                    .column(Column::initial(58.0)) // Scheduled Time (HH:MM)
+                    .column(Column::initial(66.0)) // Scheduled Time (HH:MM)
                     .column(Column::initial(55.0)) // Modality
                     .column(Column::initial(160.0)) // Patient Name
                     .column(Column::initial(100.0)) // Patient ID
                     .column(Column::initial(92.0)) // Birth Date (YYYY-MM-DD)
-                    .column(Column::initial(40.0)) // Sex
-                    .column(Column::initial(120.0)) // Accession #
+                    .column(Column::initial(46.0)) // Sex
+                    .column(Column::initial(132.0)) // Accession # / Viitenumber (ACC)
                     .column(Column::initial(110.0)) // Location
                     .column(Column::remainder()) // Requested Procedure
                     .header(24.0, |mut header| {
-                        for title in [
-                            "Date",
-                            "Time",
-                            "Mod",
-                            "Patient Name",
-                            "Patient ID",
-                            "DOB",
-                            "Sex",
-                            "Accession #",
-                            "Location",
-                            "Requested Procedure",
-                        ] {
+                        for title in t.table_headers {
                             header.col(|ui| {
                                 ui.strong(title);
                             });

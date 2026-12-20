@@ -17,9 +17,6 @@ config.json
 .env
 .env.*
 
-# DCMTK mock MWL server runtime lockfiles
-mock-mwl/**/lockfile
-
 # Editors / IDEs
 .vscode/
 .idea/

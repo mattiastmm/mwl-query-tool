@@ -3,6 +3,7 @@
 mod config;
 mod dicom_mwl;
 mod export;
+mod i18n;
 mod logger;
 mod models;
 mod ui;

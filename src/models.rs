@@ -3,6 +3,8 @@ use dicom_core::Tag;
 use dicom_object::InMemDicomObject;
 use serde::Serialize;
 
+use crate::i18n::Language;
+
 /// Represents either a single scheduled date or a date range for (0040,0002).
 #[derive(Debug, Clone)]
 pub enum DateFilter {
@@ -174,41 +176,46 @@ impl WorklistItem {
     }
 
     /// Returns all 33 fields as `(DICOM Tag, Label, Value)` tuples for full detail views.
-    pub fn all_fields(&self) -> Vec<(&'static str, &'static str, &str)> {
+    pub fn all_fields(&self, lang: Language) -> Vec<(&'static str, &'static str, &str)> {
+        let lbl = |en: &'static str, et: &'static str| match lang {
+            Language::English => en,
+            Language::Estonian => et,
+        };
+
         vec![
-            ("(0040,0100).(0040,0002)", "Scheduled Start Date", &self.scheduled_start_date),
-            ("(0040,0100).(0040,0003)", "Scheduled Start Time", &self.scheduled_start_time),
-            ("(0040,0100).(0008,0060)", "Modality", &self.modality),
-            ("(0010,0010)", "Patient Name", &self.patient_name),
-            ("(0010,0020)", "Patient ID", &self.patient_id),
-            ("(0010,0030)", "Patient Birth Date", &self.patient_birth_date),
-            ("(0010,0040)", "Patient Sex", &self.patient_sex),
-            ("(0008,0050)", "Accession Number", &self.accession_number),
-            ("(0032,1060)", "Requested Procedure Description", &self.requested_procedure_description),
-            ("(0040,0100).(0040,0001)", "Scheduled Station AE Title", &self.scheduled_station_ae_title),
-            ("(0040,0100).(0040,0010)", "Scheduled Station Name", &self.scheduled_station_name),
-            ("(0040,0100).(0040,0011)", "Scheduled Location", &self.scheduled_location),
-            ("(0040,0100).(0040,0007)", "Scheduled Step Description", &self.scheduled_step_description),
-            ("(0040,0100).(0040,0009)", "Scheduled Step ID", &self.scheduled_step_id),
-            ("(0040,1001)", "Requested Procedure ID", &self.requested_procedure_id),
-            ("(0032,1064)", "Requested Procedure Code Seq", &self.requested_procedure_code_seq),
-            ("(0040,1002)", "Reason for Requested Procedure", &self.reason_for_requested_procedure),
-            ("(0020,000D)", "Study Instance UID", &self.study_instance_uid),
-            ("(0038,0020)", "Admitting Date", &self.admitting_date),
-            ("(0038,0021)", "Admitting Time", &self.admitting_time),
-            ("(0008,1080)", "Admitting Diagnoses", &self.admitting_diagnoses_description),
-            ("(0038,4000)", "Visit Comments", &self.visit_comments),
-            ("(0010,1000)", "Other Patient IDs", &self.other_patient_ids),
-            ("(0010,1002)", "Other Patient IDs Sequence", &self.other_patient_ids_seq),
-            ("(0010,1005)", "Patient Birth Name", &self.patient_birth_name),
-            ("(0010,0101)", "Primary Language Code Seq", &self.patients_primary_language_code_seq),
-            ("(0010,1020)", "Patient Size", &self.patient_size),
-            ("(0010,2150)", "Country of Residence", &self.country_of_residence),
-            ("(0010,2154)", "Telephone Numbers", &self.patient_telephone_numbers),
-            ("(0010,2160)", "Ethnic Group", &self.ethnic_group),
-            ("(0010,21F0)", "Religious Preference", &self.patient_religious_preference),
-            ("(0010,4000)", "Patient Comments", &self.patient_comments),
-            ("(0008,0005)", "Specific Character Set", &self.specific_character_set),
+            ("(0040,0100).(0040,0002)", lbl("Scheduled Start Date", "Planeeritud alguskuupäev"), &self.scheduled_start_date),
+            ("(0040,0100).(0040,0003)", lbl("Scheduled Start Time", "Planeeritud algusaeg"), &self.scheduled_start_time),
+            ("(0040,0100).(0008,0060)", lbl("Modality", "Modaalsus"), &self.modality),
+            ("(0010,0010)", lbl("Patient Name", "Patsiendi nimi"), &self.patient_name),
+            ("(0010,0020)", lbl("Patient ID", "Patsiendi ID"), &self.patient_id),
+            ("(0010,0030)", lbl("Patient Birth Date", "Patsiendi sünnikuupäev"), &self.patient_birth_date),
+            ("(0010,0040)", lbl("Patient Sex", "Patsiendi sugu"), &self.patient_sex),
+            ("(0008,0050)", lbl("Accession Number", "Viitenumber (ACC)"), &self.accession_number),
+            ("(0032,1060)", lbl("Requested Procedure Description", "Tellitud protseduuri kirjeldus"), &self.requested_procedure_description),
+            ("(0040,0100).(0040,0001)", lbl("Scheduled Station AE Title", "Planeeritud jaama AE nimi"), &self.scheduled_station_ae_title),
+            ("(0040,0100).(0040,0010)", lbl("Scheduled Station Name", "Planeeritud jaama nimi"), &self.scheduled_station_name),
+            ("(0040,0100).(0040,0011)", lbl("Scheduled Location", "Planeeritud asukoht"), &self.scheduled_location),
+            ("(0040,0100).(0040,0007)", lbl("Scheduled Step Description", "Planeeritud etapi kirjeldus"), &self.scheduled_step_description),
+            ("(0040,0100).(0040,0009)", lbl("Scheduled Step ID", "Planeeritud etapi ID"), &self.scheduled_step_id),
+            ("(0040,1001)", lbl("Requested Procedure ID", "Tellitud protseduuri ID"), &self.requested_procedure_id),
+            ("(0032,1064)", lbl("Requested Procedure Code Seq", "Tellitud protseduuri koodijada"), &self.requested_procedure_code_seq),
+            ("(0040,1002)", lbl("Reason for Requested Procedure", "Tellitud protseduuri põhjus"), &self.reason_for_requested_procedure),
+            ("(0020,000D)", lbl("Study Instance UID", "Uuringu eksemplari UID"), &self.study_instance_uid),
+            ("(0038,0020)", lbl("Admitting Date", "Vastuvõtukuupäev"), &self.admitting_date),
+            ("(0038,0021)", lbl("Admitting Time", "Vastuvõtuaeg"), &self.admitting_time),
+            ("(0008,1080)", lbl("Admitting Diagnoses", "Vastuvõtudiagnoosid"), &self.admitting_diagnoses_description),
+            ("(0038,4000)", lbl("Visit Comments", "Visiidi märkused"), &self.visit_comments),
+            ("(0010,1000)", lbl("Other Patient IDs", "Muud patsiendi ID-d"), &self.other_patient_ids),
+            ("(0010,1002)", lbl("Other Patient IDs Sequence", "Muude patsiendi ID-de jada"), &self.other_patient_ids_seq),
+            ("(0010,1005)", lbl("Patient Birth Name", "Patsiendi sünninimi"), &self.patient_birth_name),
+            ("(0010,0101)", lbl("Primary Language Code Seq", "Põhikeele koodijada"), &self.patients_primary_language_code_seq),
+            ("(0010,1020)", lbl("Patient Size", "Patsiendi pikkus"), &self.patient_size),
+            ("(0010,2150)", lbl("Country of Residence", "Elukohariik"), &self.country_of_residence),
+            ("(0010,2154)", lbl("Telephone Numbers", "Telefoninumbrid"), &self.patient_telephone_numbers),
+            ("(0010,2160)", lbl("Ethnic Group", "Etniline rühm"), &self.ethnic_group),
+            ("(0010,21F0)", lbl("Religious Preference", "Usuline kuuluvus"), &self.patient_religious_preference),
+            ("(0010,4000)", lbl("Patient Comments", "Patsiendi märkused"), &self.patient_comments),
+            ("(0008,0005)", lbl("Specific Character Set", "Kasutatav märgistik"), &self.specific_character_set),
         ]
     }
     /// Formats Scheduled Start Date (YYYYMMDD) as YYYY-MM-DD for table display.

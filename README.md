@@ -15,6 +15,7 @@ Built in Rust with [`egui` / `eframe`](https://github.com/emilk/egui) and [`dico
   - Displays key fields (Scheduled Date/Time, Modality, Patient Name, Patient ID, DOB, Sex, Accession #, Location, Requested Procedure) in a resizable table.
   - Instant client-side search filter across patient, accession, procedure, station, date, and location fields (automatically closes the inspector if the selected row is filtered out).
   - Click any row to open the side inspector showing all **33 queried DICOM attributes** (including formatted Code Sequences and Other Patient IDs Sequence) with a **Hide empty** toggle.
+  - Built-in **English (`EN`) / Estonian (`ET`)** UI language switcher persisted in user settings (while keeping CSV exports, protocol errors, and diagnostic logs in English).
 - **Safe, Excel-Friendly CSV Export**
   - Exports the currently visible (filtered) rows to UTF-8 CSV with a leading BOM (`0xEF, 0xBB, 0xBF`) so Microsoft Excel displays international characters properly.
   - Configurable delimiter: **Semicolon (`;`)** (default, for European Excel locales) or **Comma (`,`)**.
@@ -78,39 +79,6 @@ cargo clean
 4. Use the **Filter** bar to narrow results, click a row to inspect all 33 DICOM tags, click **Export CSV...** to save the visible rows, or click **Clear Results** to clear loaded patient records from memory.
 5. Toggle **Show Logs** to inspect DICOM association negotiation, C-FIND status codes, or troubleshoot connection errors.
 
-## Local Testing with Mock MWL Fixtures
-
-The `mock-mwl/TEST_MWL/` directory includes synthetic (non-PHI) DICOM worklist fixtures (`ecg_day1`, `ecg_day2`, `ct_day1`) for testing locally against [DCMTK's `wlmscpfs`](https://support.dcmtk.org/docs/wlmscpfs.html):
-
-```powershell
-# 1. Create the empty lockfile required by wlmscpfs (excluded by .gitignore)
-New-Item -ItemType File -Path .\mock-mwl\TEST_MWL\lockfile -Force
-
-# 2. Start the local mock MWL SCP on unprivileged port 11112
-#    -v: verbose logging
-#    -dfr: allow .wl files that omit optional tags
-#    -csk: preserve Specific Character Set (ISO_IR 192 / UTF-8)
-#    -dfp: root directory containing AE subfolders (TEST_MWL)
-wlmscpfs -v -dfr -csk -dfp .\mock-mwl 11112
-```
-
-Then query from the app using:
-- **PACS IP:** `127.0.0.1`
-- **Port:** `11112`
-- **Local AE:** `LOCAL_AE` (any valid AE title)
-- **Remote AE:** `TEST_MWL`
-- **Scheduled Date:** `2026-12-16` (1 ECG match) or range `2026-12-16` to `2026-12-17` (2 ECG matches)
-
-If you edit the UTF-8 `.dump` files, recompile them into `.wl` files (`wlmscpfs` only reads `.wl`):
-
-```powershell
-dump2dcm .\mock-mwl\TEST_MWL\ecg_day1.dump .\mock-mwl\TEST_MWL\ecg_day1.wl
-dump2dcm .\mock-mwl\TEST_MWL\ecg_day2.dump .\mock-mwl\TEST_MWL\ecg_day2.wl
-dump2dcm .\mock-mwl\TEST_MWL\ct_day1.dump  .\mock-mwl\TEST_MWL\ct_day1.wl
-```
-
-> **Note:** DCMTK's `wlmscpfs` only returns its built-in MWL tag subset, so some optional tags present in the `.dump` files (such as `(0010,0101)` or `(0038,0020)`) will appear blank when testing against `wlmscpfs`.
-
 ## Queried & Exported DICOM Tags
 
 <details>
@@ -168,10 +136,10 @@ dump2dcm .\mock-mwl\TEST_MWL\ct_day1.dump  .\mock-mwl\TEST_MWL\ct_day1.wl
 ├── .cargo/config.toml     # Static CRT linker flag (+crt-static) for Windows MSVC builds
 ├── assets/                # Application window & executable icons (.png / .ico)
 ├── build.rs               # Embeds Windows icon and file metadata via winresource
-├── mock-mwl/TEST_MWL/     # Synthetic DCMTK wlmscpfs test fixtures (.dump / .wl)
 └── src/
     ├── main.rs            # Entry point, window/icon setup, Windows DX12 backend config
     ├── ui.rs              # egui interface, input validation, table, inspector, log drawer
+    ├── i18n.rs            # English (EN) & Estonian (ET) UI localization strings
     ├── dicom_mwl.rs       # DICOM association & MWL C-FIND SCU implementation
     ├── models.rs          # Query parameters, date formatting, and 33-tag WorklistItem model
     ├── export.rs          # UTF-8 BOM CSV writer with formula-injection sanitization

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::export::CsvDelimiter;
+use crate::i18n::Language;
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024; // 64 KiB
 
@@ -20,6 +21,7 @@ pub struct AppConfig {
     pub timeout_secs: String,
     pub csv_delimiter: CsvDelimiter,
     pub hide_empty_fields: bool,
+    pub language: Language,
 }
 
 impl Default for AppConfig {
@@ -33,6 +35,7 @@ impl Default for AppConfig {
             timeout_secs: "15".to_string(),
             csv_delimiter: CsvDelimiter::Semicolon,
             hide_empty_fields: true,
+            language: Language::English,
         }
     }
 }
